@@ -24,7 +24,7 @@ jobs:
             build_type: Debug
             sanitize: 'ON'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Build and test
         run: |
           cmake -S . -B build/native -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DTRACEOS_SANITIZE=${{ matrix.sanitize }}
@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Build and test loopback API
         run: |
           cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release
@@ -56,10 +56,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
+          package-manager-cache: false
       - name: Install pnpm and frontend dependencies
         run: |
           npm install --global pnpm@12.30.1
@@ -79,14 +80,40 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+      - name: Install CO-RE build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang linux-tools-common linux-tools-generic \
+            pkg-config libbpf-dev libelf-dev libzstd-dev
+      - name: Verify CO-RE toolchain and kernel BTF
+        shell: bash
+        run: |
+          # The distribution wrapper selects tools by uname -r, which can differ on hosted runners.
+          shopt -s nullglob
+          candidates=(/usr/lib/linux-tools/*-generic/bpftool)
+          if (( ${#candidates[@]} == 0 )); then
+            echo '::error::linux-tools-generic did not provide a versioned bpftool executable.'
+            exit 1
+          fi
+          bpftool_bin=$(printf '%s\n' "${candidates[@]}" | sort -V | tail -n 1)
+          test -x "$bpftool_bin"
+          "$bpftool_bin" version
+          printf '%s\n' "${bpftool_bin%/*}" >> "$GITHUB_PATH"
+          printf 'TRACEOS_BPFTOOL=%s\n' "$bpftool_bin" >> "$GITHUB_ENV"
+
+          /usr/bin/clang --version
+          printf 'int traceos_bpf_target;\n' | /usr/bin/clang -target bpf -x c -c - \
+            -o "$RUNNER_TEMP/traceos-bpf-target.o"
+          pkg-config --print-errors --atleast-version=1.0 libbpf
+          pkg-config --modversion libbpf
+          if [[ ! -r /sys/kernel/btf/vmlinux || ! -s /sys/kernel/btf/vmlinux ]]; then
+            echo "::error::Kernel $(uname -r) has no readable, nonempty /sys/kernel/btf/vmlinux."
+            exit 1
+          fi
+          printf 'Kernel %s BTF is available.\n' "$(uname -r)"
       - name: Verify CO-RE compilation
         run: |
-          if [[ ! -r /sys/kernel/btf/vmlinux ]]; then
-            echo 'Runner has no readable kernel BTF. CO-RE compilation was skipped.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          sudo apt-get update
-          sudo apt-get install -y clang bpftool pkg-config libbpf-dev libelf-dev libzstd-dev
-          cmake -S . -B build/ebpf -DCMAKE_BUILD_TYPE=Release -DTRACEOS_EBPF=ON
+          cmake -S . -B build/ebpf -DCMAKE_BUILD_TYPE=Release -DTRACEOS_EBPF=ON \
+            -DTRACEOS_CLANG:FILEPATH=/usr/bin/clang -DTRACEOS_BPFTOOL:FILEPATH="$TRACEOS_BPFTOOL"
           cmake --build build/ebpf --parallel 2
