@@ -1,0 +1,92 @@
+name: TraceOS checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native CTest (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Release
+            build_type: Release
+            sanitize: 'OFF'
+          - name: ASan and UBSan
+            build_type: Debug
+            sanitize: 'ON'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: |
+          cmake -S . -B build/native -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DTRACEOS_SANITIZE=${{ matrix.sanitize }}
+          cmake --build build/native --parallel 2
+          ctest --test-dir build/native --output-on-failure
+      - name: Read sanitized procfs sample
+        run: build/native/traceos report examples/captures/interview-procfs.ndjson
+      - name: Benchmark units
+        if: matrix.name == 'Release'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-psutil
+          python3 -B tests/test_bench.py -v
+
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test loopback API
+        run: |
+          cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/release --parallel 2
+          python3 -m venv build/dashboard-venv
+          build/dashboard-venv/bin/python -m pip install -r backend/requirements.txt
+          build/dashboard-venv/bin/python -B tests/test_backend.py --cli build/release/traceos -v
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pnpm and frontend dependencies
+        run: |
+          npm install --global pnpm@12.30.1
+          pnpm --dir frontend install --frozen-lockfile --ignore-scripts --store-dir "$PWD/build/pnpm-store"
+      - name: Type check, unit tests and production bundle
+        run: |
+          pnpm --dir frontend check
+          pnpm --dir frontend test
+          pnpm --dir frontend build
+      - name: Chromium with a fresh local workspace
+        run: |
+          pnpm --dir frontend exec playwright install --with-deps chromium
+          bash scripts/test-web.sh
+
+  ebpf-build:
+    name: CO-RE build on BTF-capable runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify CO-RE compilation
+        run: |
+          if [[ ! -r /sys/kernel/btf/vmlinux ]]; then
+            echo 'Runner has no readable kernel BTF. CO-RE compilation was skipped.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y clang bpftool pkg-config libbpf-dev libelf-dev libzstd-dev
+          cmake -S . -B build/ebpf -DCMAKE_BUILD_TYPE=Release -DTRACEOS_EBPF=ON
+          cmake --build build/ebpf --parallel 2

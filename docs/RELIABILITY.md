@@ -1,0 +1,67 @@
+# Diagnostic reliability in the controlled server studies
+
+## What the saved experiment establishes
+
+The original Ubuntu run is `.traceos-results/m7.vFS4Qo/experiment`. Each of six studies has three measured pairs and a warm-up per condition. All six workloads executed. The original scorer made 12 determinations in 36 trials. In 24 it lacked enough trustworthy evidence for the registered hypothesis. A zero false-positive count applies only to scored cases for that specific hypothesis.
+
+| Study | Original assessment | Whole-phase replay of the same trials |
+|---|---|---|
+| CPU competition | 3 TP, 3 TN | 3 TP, 3 TN |
+| Lock serialization | 6 inconclusive | 6 inconclusive |
+| Excessive syscalls | 6 inconclusive | 6 inconclusive |
+| Synchronous disk reads | 6 inconclusive | 6 inconclusive |
+| Scheduling delays | 3 FN, 3 TN | 3 TP, 3 TN |
+| Loopback peer delay | 6 inconclusive | 6 inconclusive |
+
+Coverage is determinations divided by all measured trials, 12/36 for both methods. Correctness among determinations is (TP + TN) divided by determinations, 9/12 before and 12/12 on replay. Each trial uses its registered hypothesis. Other rankings are retained in its report. These are retrospective comparisons on the cases that informed the changes. Fresh trials and an independent deployment are separate tests.
+
+## Why the archived diagnoses differed
+
+All 36 application phases fit inside the overlapping monotonic procfs and kernel captures. The server process generation matched and thread samples were present. Across all four kernel families there were zero measured ring drops in these trials. The syscall trailer nevertheless reported 3–5 unmatched exits per capture. The archive lacks their timestamps, which prevents assigning those gaps to startup or the measured phase. Lock, syscall, disk and peer-delay studies all required syscall coverage. Old analysis selected a single overlapping window and its evidence sidecar supplied CPU context. The client independently timed the whole run, with no per-request server thread mapping.
+
+* **Lock.** Median client throughput fell from 239.73 to 160.95 operations/s and p95 rose from 6.390 to 68.163 ms. Median observed futex time across workers rose from zero to 6.030 s across approximately two seconds of wall time. Of that, 6.024 s overlapped reconstructed blocked intervals. Runnable pressure was small. The phase rule finds limited synchronization evidence in all three treatments. Scheduler delay was a poor corroborant for sleeping workers and the original engine lacked aligned application impact. The probes do not identify a mutex, owner or wait instruction.
+* **Syscalls.** Count increased from 7.38 to 102.88 per completed request and from 1,771 to 24,691 per second across the process. All three treatments issued 46,080 observed getpid calls, taking 6.26–6.54 ms **in total per run**. The hottest individual windowed worker remained below the existing 10,000 calls/s threshold. Median total syscall time across workers per completed operation was 20.60 versus 20.55 ms, including time waiting or polling. Throughput was 240/s on both sides. Median request p95 was 0.237 versus 0.264 ms. The experiment proves excess calls. A material application regression from those calls remains unestablished.
+* **Storage.** Each treatment produced 11,520 successful guest block completions inside synchronous file calls by the same submitting threads. Median accumulated service was 729.84 ms, including 647.72 ms of observed blocked overlap. Median maximum per-thread service p95 was 0.094 ms, far below the 10 ms slow-request gate. Request p95 rose from 0.235 to 2.942 ms at the same offered and completed rate. Repeated short requests can accumulate. Two treatments supply a limited whole-phase storage witness. In the third, no worker spent the required 15% of wall time in file calls (maximum 14.7%). Disk treatments had 160, 116 and 429 bounded reorder-buffer flushes in capture order, without a rejected or too-late record. Attribution covers successful, single-bio guest requests only. A procfs D-state sample alone cannot identify an I/O wait.
+* **Loopback.** Median per-run maximum qualifying worker SRTT p95 rose from 0.010 to 0.546 ms. Median socket API time across workers rose from 13.93 to 51.58 ms and client p95 from 0.230 to 7.006 ms. Median SRTT sample count rose from 1,012 to 6,764. The largest observed cumulative retransmission snapshot was zero. There is no lifetime-aligned retransmission delta. The client deliberately paces four application acknowledgements. Nonblocking socket operations can spend time in poll outside the socket API category. The archived client did not measure time actually spent pacing. This intervention does not establish TCP path impairment.
+* **Scheduling.** Four competing server workers shared CPU 11 with a runnable maintenance worker. The treatment yielded on each of 192 computation rounds per request. Selected-window maximum worker wait p95 lower bounds were 3.93, 4.19 and 4.19 ms, below 5 ms. Whole-phase maximum per-thread runnable fractions had a median of 99.7%, versus 7.2% on controls. In each treatment the server completed 20 requests, but the client verified only four. Across all three, 1,440 slots were offered, 60 attempted, 12 completed, 48 failed and 1,380 missed. Client throughput was about 1.56/s, with too few completions for p95. Server completion counts and the one-second client deadline are consistent with replies reaching the client too late. The archive cannot distinguish timeouts from other client errors or establish the client's CPU placement. Capture timing does not explain the missing p95.
+* **CPU.** The original competition evidence remained supported. Both conditions sustained 240 completed operations/s at this offered rate. Median request p95 rose from 0.398 to 1.184 ms.
+
+## Whole-phase analysis
+
+`traceos diagnose-phase` combines a raw TGID-filtered kernel capture, its version 1 aggregate, a monotonic client measurement and a protocol JSON. Pass an independent reference phase to enable comparative hypotheses. The batch writes `protocol.json`, `reference.json` and per-trial phase JSON. For example, within an archived scheduling study, use the following command with the two directory variables set to that study and its corresponding replay output.
+
+```bash
+traceos diagnose-phase --kernel "$study/r002/telemetry/events.ndjson" --aggregate "$study/r002/analysis/aggregate.ndjson" --application "$study/r002/application/measured.json" --protocol "$replay/protocol.json" --reference "$replay/reference.json"
+```
+
+The analyzer checks clock, boot, namespace, selected TGID, process birth, raw/aggregate counters and full application-window coverage. Kernel events are grouped by TID and task birth. It includes only intervals that start and finish inside the timed phase. Left- and right-censored intervals therefore give conservative observed totals. Percentiles use nearest rank with at least 30 completed observations. An absent percentile is null. Consult family quality before interpreting an empty observed count. Times may add across concurrent workers. They cannot be added to produce a request critical path.
+
+A switch-out, a matching wake, the corresponding runnable dispatch and the subsequent on-CPU interval must agree for a reconstructed blocked interval. Storage analysis intersects successful, same-thread file calls with whole, single-bio guest service intervals and counts their time union per call. Futex analysis measures the intersection of blocked time and futex call time. Missing wake or dispatch records can reduce measured overlap.
+
+Comparative hypotheses require matched workload, parameters, profiling, environment and client affinity when recorded, a distinct reference process generation, and measured application impact. The default impact gate is a 20% throughput decrease or a 20% increase in qualified p95. The single corrected warm-up is a held-out point of comparison per design. It is sensitive to startup variation and cannot establish significance. Per-cohort repeated application comparisons remain available in the original comparison reports.
+
+| Hypothesis | Additional evidence required |
+|---|---|
+| Scheduling delay | At least 30 dispatches, more than half a phase spent runnable by one thread, exceeding its on-CPU time and the reference's highest runnable fraction. This complements the existing 5 ms tail rule. |
+| Synchronization waiting | Qualified futex tail and wall-time burden, over half the futex time overlapped by observed blocking, and more blocked futex time per completed operation than the reference. |
+| Storage waiting | At least 30 successful file calls containing attributable completions, file wall burden, over half of file time covered by guest service, over half of service covered by observed blocked intervals, and increased service per completed operation. |
+| Excessive kernel interaction | A syscall number exceeds the rate and elapsed-burden gates across the process. Calls per completion increase, and its added elapsed time per completed operation reaches half the observed increase in mean request latency. Failed requests invalidate that cost comparison. |
+| Peer response waiting | Timed client acknowledgement pauses increase per completed operation, accounting for at least half the observed change in mean client latency, with sufficient client and TCP observations. This evidence describes application-peer pacing. A separate transport-path diagnosis requires independent evidence. |
+
+Original diagnoses and thresholds are preserved. Candidate measurements, affected thread generations, qualifying issues, alternatives and follow-up steps are recorded side by side with original rankings. A candidate with incomplete relevant coverage stays limited. In new captures the syscall collector exports the latest monotonic unmatched-exit timestamp across CPUs after detachment. Only a timestamp strictly before the application phase can establish that **all** recorded unmatched exits preceded it. Drops, state failures and mismatched totals retain their own guards. Raw counters are always retained.
+
+The engine does not consume scenario, expected cause or assignment labels. The batch selects one prespecified reference and finalizes predictions before reading the ground truth for scoring. The peer-delay study separately scores measured peer pacing and leaves the transport-path outcome inconclusive. The secondary endpoint is excluded from the main coverage denominator.
+
+For E raw events the analyzer reads once and sorts per-thread intervals and latency samples in O(E log E) time. Interval lookups use binary search plus the number of intersections visited. Complete syscall intervals and observed scheduler intervals on one thread do not overlap within their respective streams. Memory is O(E) with a one-million-record input ceiling. The existing streaming aggregator remains available for longer captures.
+
+## Fresh verification
+
+The verifier retains the original severe treatment at 240 offered requests/s, four workers and 192 yields per request. The moderate design uses 120/s, two workers and three yields per scheduling-treatment request. Each design repeats all six studies, with one warm-up per side, then three and two measured pairs respectively. Both designs allow a recorded 200 ms settling period after attachment. The server uses 50 ms idle polls. Keeping those transitions in the raw capture allows the new trailer to test their timing directly. The client is isolated from server CPUs when the available mask allows it. Actual placement, deadline and other failures, failed elapsed time and observed acknowledgement pause durations are recorded. Each moderate scheduling trial must complete at least 30 verified requests. Severe runs keep all failures and missed slots.
+
+For native runs see `.traceos-results/native/m71.*/validation.log`, `archive/reliability.json`, `standard-analysis/reliability.json`, `moderate-analysis/reliability.json` and `fresh-outcomes.json`. A pass checks execution, provenance and measurement integrity. There is no required accuracy score. Few repeated pairs, loopback traffic, guest storage, a fixed offered rate and a single guest limit generalization. The two designs vary multiple parameters together, so changes between them cannot isolate one parameter's effect.
+
+## Replaying a completed experiment after an ordering change
+
+The demo passes `--offline-kernel-event-limit 1000000` to `traceos aggregate`. This mode holds accepted kernel events until the capture has been read, orders them by monotonic timestamp with stable ties and fails if the accepted-event budget is exceeded. Its memory grows with the number of accepted events up to the limit. Capture identity, duplicate detection, loss summaries, request accounting, source overlap, treatment matching and evidence thresholds apply to replay.
+
+For one matrix, use `python3 -B demo/refine.py "$run/standard" "$new/standard-analysis" --reaggregate-with "$build/traceos"` with a new output directory. Repeat for moderate. Then run `python3 -B tests/verify_phase_batch.py "$run" --analysis-root "$new"` to verify the reports against the original trial records and write replay-outcomes.json. Without the reaggregation option, refine uses the stored window analyses. The two modes answer different questions when the saved windows omitted observations.
