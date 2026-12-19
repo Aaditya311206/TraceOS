@@ -1,0 +1,27 @@
+TraceOS licensing
+=================
+
+Copyright (c) 2026 Aaditya Srivastava
+
+Original user-space code and supporting tools are licensed under the MIT
+License. See LICENSES/MIT.txt. This scope includes the C++ CLI, profiler
+and loader in src/, the Python code in analysis/, backend/ and bench/,
+the native demonstrations and tools in demo/, the React dashboard and
+its tooling in frontend/, the scripts and tests in scripts/ and tests/,
+and the project build and CI configuration.
+
+The original headers include/traceos/capture_clock.hpp and
+include/traceos/procfs.hpp are MIT-licensed user-space headers.
+The original shared event ABI header include/traceos/kernel_event.h is
+also MIT-licensed. Both the loader and the eBPF program include it.
+
+The original in-kernel eBPF source bpf/traceos.bpf.c is licensed under
+the GNU General Public License version 2 only (GPL-2.0-only). See
+LICENSES/GPL-2.0-only.txt.
+
+Third-party dependencies and materials retain their upstream terms and
+attribution. The build uses external libbpf and generates vmlinux.h from
+the target kernel's BTF. Neither is relicensed here. The bundled
+documentation, screenshots and sample capture are outside the code
+license scopes above. See docs/images/README.md and
+examples/captures/README.md for the provenance of the bundled evidence.

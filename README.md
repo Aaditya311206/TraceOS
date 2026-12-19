@@ -118,3 +118,10 @@ Install browser system dependencies with `playwright install --with-deps chromiu
 - Diagnostics can be tentative or inconclusive. A syscall frequency increase alone does not establish cause. A paced loopback peer supplies no transport-path ground truth.
 - The dashboard previews up to 5,000 kernel events and can download the full capture. Longer browser sessions and final SSE delivery through capture shutdown have limited evidence.
 - Historical benchmark and replay scripts require their original archives. Installation, the sample report, the live demo and the standard tests work from a source-only checkout.
+
+## License
+
+Original user-space code, supporting tools and shared headers are MIT-licensed.
+The in-kernel eBPF program in `bpf/traceos.bpf.c` is GPL-2.0-only.
+Third-party terms apply to their respective dependencies and materials.
+[License scope](LICENSE) · [MIT text](LICENSES/MIT.txt) · [GPL-2.0-only text](LICENSES/GPL-2.0-only.txt)

@@ -31,4 +31,4 @@ Live privileged capture and the full measured studies use their existing native 
 
 ## Publication decisions
 
-Licensing is pending approval. No license was added. Before making a repository public, choose the intended license and review the source-only publication branch and its included screenshots. No repository or artifact was published during this work.
+The publication branch uses the approved MIT and GPL-2.0-only scopes described in [LICENSE](../LICENSE). This review records the local validation and screenshot review performed before publication.

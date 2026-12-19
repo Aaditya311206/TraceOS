@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #ifndef TRACEOS_KERNEL_EVENT_H
 #define TRACEOS_KERNEL_EVENT_H
 
