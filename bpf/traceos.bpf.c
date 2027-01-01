@@ -294,6 +294,8 @@ struct bio_origin {
     unsigned long long root_key;
     unsigned int operation;
     unsigned int lifetimes;
+    unsigned int submitted_bytes;
+    unsigned int direct_complete;
     struct identity id;
     unsigned long long submitted_at;
 };
@@ -391,22 +393,32 @@ int block_bio_put(unsigned long long *ctx)
     return 0;
 }
 
-SEC("raw_tp/block_bio_complete")
-int block_original_complete(struct bpf_raw_tracepoint_args *ctx)
+/* Both paths must claim the same live submission before reporting it. */
+static __always_inline int finish_original(unsigned long long key, struct bio_origin *origin)
 {
-    unsigned long long key = ctx->args[1];
-    struct bio_origin *origin = bpf_map_lookup_elem(&origins, &key);
     if (!origin || !origin->lifetimes || origin->root_key != key)
         return 0;
     struct bio_origin value = *origin;
-    bpf_map_delete_elem(&origins, &key);
+    if (bpf_map_delete_elem(&origins, &key))
+        return 0;
     unsigned long long now = bpf_ktime_get_ns();
-    if (value.operation <= 1 && now >= value.submitted_at) {
-        int status = BPF_CORE_READ((struct bio *)key, bi_status);
+    if (value.operation <= 1 && now > value.submitted_at) {
+        unsigned char status = 0;
+        if (BPF_CORE_READ_INTO(&status, (struct bio *)key, bi_status)) {
+            increment(TRACEOS_STATE_FAILURES);
+            return 0;
+        }
         emit(&value.id, TRACEOS_ORIGINAL_BIO_COMPLETE, now, now - value.submitted_at,
              value.operation, status);
     }
     return 0;
+}
+
+SEC("raw_tp/block_bio_complete")
+int block_original_complete(struct bpf_raw_tracepoint_args *ctx)
+{
+    unsigned long long key = ctx->args[1];
+    return finish_original(key, bpf_map_lookup_elem(&origins, &key));
 }
 
 SEC("fentry/submit_bio")
@@ -426,6 +438,7 @@ int block_submit(unsigned long long *ctx)
     origin.lifetimes = config && config->block_lifetimes;
     origin.operation = BPF_CORE_READ((struct bio *)key, bi_opf) & 255;
     origin.submitted_at = bpf_ktime_get_ns();
+    origin.submitted_bytes = BPF_CORE_READ((struct bio *)key, bi_iter.bi_size);
     if (bpf_map_update_elem(&origins, &key, &origin, BPF_ANY))
         increment(TRACEOS_STATE_FAILURES);
     else
@@ -447,6 +460,26 @@ int block_bio_queue(struct bpf_raw_tracepoint_args *ctx)
     return 0;
 }
 
+/* bi_integrity is optional in the target kernel's struct bio. */
+struct bio___traceos_integrity {
+    struct bio_integrity_payload *bi_integrity;
+} __attribute__((preserve_access_index));
+
+static __always_inline int direct_end_ready(struct bio *bio)
+{
+    /* A chained BIO can enter bio_endio more than once. Integrity
+     * verification can also defer completion beyond this call. */
+    if (BPF_CORE_READ(bio, __bi_remaining.counter) != 1)
+        return 0;
+    struct bio___traceos_integrity *view = (void *)bio;
+    if (bpf_core_field_exists(view->bi_integrity)) {
+        struct bio_integrity_payload *payload = 0;
+        if (BPF_CORE_READ_INTO(&payload, view, bi_integrity) || payload)
+            return 0;
+    }
+    return 1;
+}
+
 SEC("fentry/bio_endio")
 int block_bio_end(unsigned long long *ctx)
 {
@@ -457,6 +490,10 @@ int block_bio_end(unsigned long long *ctx)
             block_count(TRACEOS_BLOCK_DIAG_BIO_END_MATCHED);
         if (!origin->lifetimes || origin->root_key != key)
             bpf_map_delete_elem(&origins, &key);
+        /* blk-mq can clear BIO_TRACE_COMPLETION before bio_endio.
+         * Only a fully paired, direct root can use this fallback. */
+        else if (origin->direct_complete && direct_end_ready((struct bio *)key))
+            return finish_original(key, origin);
     }
     return 0;
 }
@@ -539,6 +576,10 @@ int block_complete(struct bpf_raw_tracepoint_args *ctx)
     }
     if (origin->root_key != value.bio_key)
         block_count(TRACEOS_BLOCK_DIAG_DESCENDANT_PAIRED);
+    else if (origin->lifetimes && origin->operation == value.operation &&
+             origin->submitted_bytes && origin->submitted_bytes == (unsigned int)ctx->args[2] &&
+             origin->submitted_bytes == BPF_CORE_READ(request, __data_len))
+        origin->direct_complete = 1;
     block_count(TRACEOS_BLOCK_DIAG_COMPLETE_PAIRED);
     emit(&origin->id, TRACEOS_BLOCK_COMPLETE, now, now - value.issued_at,
          value.operation, (int)ctx->args[1]);
