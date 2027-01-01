@@ -1,12 +1,28 @@
-# Controlled localhost demonstrations
+# Demonstrations
 
-In Ubuntu, from the repository root, run one interview demonstration:
+## Three-minute walkthrough
+
+This needs no special privileges. Start `bash scripts/dashboard.sh` and open [the dashboard](http://127.0.0.1:5173). Then run this from a second terminal in the checkout:
+
+```bash
+bash scripts/interview.sh --dashboard
+```
+
+1. **Capture.** The script profiles a small CPU workload for three seconds and prints a report with CPU use and memory. It then keeps the workload running for up to three minutes and prints its PID.
+2. **Profile.** Enter the PID in **Live Profiler**. Start a 15-second capture at 100 ms and watch CPU, memory and the observed threads. Wait for completion, reopen the session in **Session History** and download its report.
+3. **Investigate.** Open **Root-Cause Analysis**. A short CPU capture has no kernel data, so it normally reports insufficient evidence. The [screenshots](images/README.md) show the same views with recorded eBPF events.
+
+Press Ctrl+C in the second terminal to stop the workload.
+
+## Controlled server experiments
+
+These compare an inefficient and a corrected version of a local server. Kernel tracing needs root. In Ubuntu, from the repository root, run one experiment:
 
 ```sh
 bash scripts/demo.sh --scenario lock --pairs 2
 ```
 
-The script prints the results directory, builds the C++20 binaries on Linux, then requests approval for the kernel collector. Read `experiment/summary.txt` for the observed outcome. Open a trial's `analysis/diagnose.txt` for the actual ranking, its missing evidence and alternative explanations. Open `study-1/comparison.txt` for the independently measured application changes. The two-pair interview run gives descriptive results. The full verification command runs all six scenarios with one warm-up per condition and three measured pairs each.
+The script prints the results directory, builds the C++20 binaries on Linux, then requests approval for the kernel collector. Read `experiment/summary.txt` for the observed outcome. Open a trial's `analysis/diagnose.txt` for the actual ranking, its missing evidence and alternative explanations. Open `study-1/comparison.txt` for the independently measured application changes. A two-pair run gives descriptive results. The full verification command runs all six scenarios with one warm-up per condition and three measured pairs each.
 
 ## What the server does
 
@@ -52,7 +68,7 @@ The harness starts a fresh server for each trial and selects its exact process g
 - `rNNN/telemetry/` contains raw procfs and eBPF captures, collector stderr and process CPU context.
 - `rNNN/analysis/` contains the aggregate, detector findings, diagnostic graphs, and human-readable reports.
 - `rNNN/assessment.json` records the actual ranking, measured support, contrary or missing evidence, family coverage and event loss.
-- `A.json` and `B.json` feed the Milestone 6 comparator. A is corrected and B is inefficient. `comparison.json` and `comparison.txt` retain the measured differences, uncertainty and explanatory evidence. Warm-ups are retained and excluded from comparison statistics.
+- `A.json` and `B.json` feed the regression comparator. A is corrected and B is inefficient. `comparison.json` and `comparison.txt` retain the measured differences, uncertainty and explanatory evidence. Warm-ups are retained and excluded from comparison statistics.
 - `results.json` and `summary.txt` collect the study outcomes. Infrastructure failures and incompatible comparisons are recorded separately.
 
 Scoring uses the original process diagnosis for the eBPF-containing window with greatest overlap with the timed workload. Ties prefer broader source coverage and then the earlier window. This rule is independent of which cause ranked highest. The report records all ranked candidates, including tentative ones. Only supported candidates count toward a match. A related cause is identified separately. For a corrected run, a supported target cause counts as a false positive against the experimental label. Other mechanisms could actually affect the control and are reported as off-target observations.
