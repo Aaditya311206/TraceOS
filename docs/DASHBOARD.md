@@ -10,7 +10,7 @@ bash scripts/dashboard.sh
 
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173). OpenAPI is at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). The launcher builds the CLI if needed, creates the backend venv as needed, installs the pinned frontend dependency graph with pnpm, runs both services on loopback and stops them on Ctrl+C.
 
-To use another completed native build, set `TRACEOS_CLI=/path/to/build/traceos`. For a new build with eBPF enabled, install the kernel dependencies from README.md and use `TRACEOS_BUILD_EBPF=ON` with a fresh dashboard CLI build directory. If the dashboard CLI is already present, rebuild it explicitly with CMake or choose a different compiled CLI. `TRACEOS_API_PORT` and `TRACEOS_UI_PORT` override ports. `TRACEOS_STATE_DIR` selects the session store and `TRACEOS_API_VENV` selects the backend venv.
+To use another completed native build, set `TRACEOS_CLI=/path/to/build/traceos`. For a new build with eBPF enabled, install the kernel dependencies from the [README](../README.md#optional-ebpf-collection) and use `TRACEOS_BUILD_EBPF=ON` with a fresh dashboard CLI build directory. If the dashboard CLI is already present, rebuild it explicitly with CMake or choose a different compiled CLI. `TRACEOS_API_PORT` and `TRACEOS_UI_PORT` override ports. `TRACEOS_STATE_DIR` selects the session store and `TRACEOS_API_VENV` selects the backend venv.
 
 ## Investigation workflow
 
@@ -22,24 +22,24 @@ To use another completed native build, set `TRACEOS_CLI=/path/to/build/traceos`.
 6. **Session History** searches and filters SQLite-backed sessions, opens details, and provides baseline selection and downloads. **Regression Comparison** uses the descriptive session comparison for resource observations. **Paired experiments** show application throughput, latency percentiles, run spread, qualified paired inference and observed finding changes where the report contains them.
 7. **Benchmarks** keeps native runs, historical WSL2 and saved-capture replays identifiable. Reports preserve their original score denominators and null values. Use **Inspect trials** to view captured data from a completed M7 or M7.1 matrix. **Settings** switches the theme and shows local collector capabilities.
 
-## Stitch redesign and evidence mapping
+## Views and their evidence
 
-The ten original Stitch exports guided the layout, spacing, palette and typography. Light mode uses the warm surfaces and graphite rail from Stitch. Dark mode and the stored theme preference are available in Settings. The renderer uses local system font fallbacks when IBM Plex is unavailable. No display font, component or script requires an external request.
+The layout follows ten design mockups made with Stitch. Light mode uses warm surfaces and a graphite rail. Dark mode and the stored theme preference are available in Settings. The renderer uses local system font fallbacks when IBM Plex is unavailable. No display font, component or script requires an external request.
 
-| Stitch screen | Working dashboard |
+| View | Contents |
 | --- | --- |
 | Overview | Compact telemetry strip, CPU trend and coverage table beside findings and recent captures. Finding links carry the selected capture, process and window into diagnosis. |
-| Live Profiler | Procfs CPU and RSS time series replace the flamegraph panel. Capture settings, stream health, elapsed time and sampled task observations use the actual session. |
+| Live Profiler | Procfs CPU and RSS time series. Capture settings, stream health, elapsed time and sampled task observations use the actual session. |
 | Process Explorer | Browse processes and their known child threads. The selected inspector displays identity, matching capture evidence and profiling actions. |
 | Event Timeline | Completed eBPF swimlanes grouped by event or thread generation. Filter the time range, family or TID, select a record and download the full capture. |
 | Bottleneck Analysis | Recorded thread wait and threshold measurements appear above ranked contributors. Windows remain distinct and thread intervals can overlap. |
-| Root-Cause Analysis | The report graph and supporting measurements sit beside ranked hypotheses and a keyboard-accessible node inspector. Selecting a hypothesis or node changes the evidence in view. |
+| Root-Cause Analysis | A graph connects measurements, symptoms, possible causes and open questions. It sits beside ranked hypotheses and a keyboard-accessible node inspector. Selecting a hypothesis or node changes the evidence in view. |
 | Regression Comparison | Saved-session and paired-study selectors, paired bars for available measurements, inference details and differences. The direction filter uses the reported classifications. |
 | Session History | Search, filter, select and reopen recorded captures. The metadata inspector shows available report and capture downloads. |
 | Benchmarks | The local ledger displays provenance and exit status. M7/M7.1 comparisons use the existing reports. M10 artifacts show measured modes, paired overhead and held-out denominators when the files are present. |
 | Settings | Persistent light and dark theme controls alongside read-only session configuration and kernel capability checks. |
 
-TraceOS currently has no sampled call-stack data, named lock ownership, hardware counter summary, per-symbol regression data or preview of current ring utilization. The corresponding Stitch example panels use recorded resource and event observations or explicit unavailable states. The browser preserves the collector's separation between live procfs and completed eBPF. It also preserves request service latency and original-bio latency as different measurements.
+TraceOS currently has no sampled call-stack data, named lock ownership, hardware counter summary, per-symbol regression data or preview of current ring utilization. The browser preserves the collector's separation between live procfs and completed eBPF. It also preserves request service latency and original-bio latency as different measurements.
 
 ## Integration and evidence semantics
 
@@ -76,7 +76,7 @@ TRACEOS_CHROME=/usr/bin/google-chrome TRACEOS_NATIVE_RUN=m71.ZbzxVT TRACEOS_M10_
 Set `TRACEOS_UI_URL` for a non-default UI port. Use `TRACEOS_RESULTS_DIR` to explicitly point the API at another local verification root. Use a Chromium installation from Playwright when `TRACEOS_CHROME` is absent. Set `TRACEOS_SCREENSHOTS` to an existing writable directory to save screenshots. Browser tests exercise independent localhost sessions, so the test runner and backend need to share a PID namespace. Backend integration tests are described in [API.md](API.md#run-the-integration-tests).
 
 
-The redesigned views were checked in Chromium at 1366×768, 1920×1080 and 390×844 against the original Stitch layouts. Development evidence is under `.traceos-results/native/stitch.ZEWwYK/`. The empty-workspace test uses a real FastAPI instance with a fresh SQLite store and an empty verification root. Set `TRACEOS_EMPTY_WORKSPACE=1` only when the test target has neither sessions nor archived runs. Visual checks used a separately captured short local CPU session and actual native archived evidence.
+The redesigned views were checked in Chromium at 1366×768, 1920×1080 and 390×844 against the design mockups. Development evidence is under `.traceos-results/native/stitch.ZEWwYK/`. The empty-workspace test uses a real FastAPI instance with a fresh SQLite store and an empty verification root. Set `TRACEOS_EMPTY_WORKSPACE=1` only when the test target has neither sessions nor archived runs. Visual checks used a separately captured short local CPU session and actual native archived evidence.
 
 ### Same-machine production smoke
 

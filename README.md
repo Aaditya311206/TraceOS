@@ -4,14 +4,34 @@ TraceOS is a Linux performance profiler for selected processes and threads. It c
 
 ![TraceOS Overview with recorded CPU, memory, probe coverage and findings](docs/images/overview.png)
 
-## What makes TraceOS useful
+## Highlights
+
+TraceOS helps answer "why is this process slow?" It records what a Linux process did, points to likely bottlenecks, and shows the evidence for and against each one.
+
+- **Kernel tracing with eBPF.** Records CPU scheduling, system calls, disk I/O and TCP activity for the processes you choose, and counts any event it could not keep.
+- **Full stack.** C++20 collectors, a Python analysis engine, a FastAPI and SQLite backend with live streaming, and a ten-page React and TypeScript dashboard.
+- **Works without root.** CPU and memory profiling need no special privileges. Only kernel tracing does.
+- **Automated checks.** GitHub Actions builds the project, runs the native, API and browser tests, and compiles the eBPF programs. Tests that load eBPF need root and run separately.
+
+| Verified result | Measurement |
+| --- | --- |
+| Disk I/O tracing | All 384 expected events from 128 requests, with zero dropped, on plain NVMe and through dm-crypt |
+| Sustained tracing | 223,463 events from a one-second capture, with zero dropped |
+| CPU time accuracy | Within 0.2% of the kernel's own counter over a three-second workload |
+| Diagnosis on 48 unseen test cases | 38 had enough evidence to judge. All 10 problems it reported were correct, and it missed 8 others. |
+
+These are controlled tests on one machine. [Tracing and accuracy tests](VALIDATION.md#original-bio-completion-on-plain-nvme) · [Diagnosis study](BENCHMARKS.md#privileged-native-host-audit)
+
+![Root-cause view linking measurements to a scheduling delay and listing the evidence still missing](docs/images/diagnosis.png)
+
+## How it stays trustworthy
 
 - **Process attribution.** Capture filters track process and thread generations so reused IDs do not silently merge two lifetimes.
 - **Traceable diagnoses.** Ranked hypotheses link to measurements, missing evidence, contradictions and the corresponding timeline.
 - **Comparable results.** Paired comparisons report workload impact and uncertainty. Source coverage, failed ring reservations and incomplete pairing remain visible.
 - **Local workflow.** Capture and compare sessions on loopback, inspect completed kernel traces and download evidence. Procfs profiling works without elevated privileges.
 
-[Root-cause screenshot](docs/images/diagnosis.png) · [Timeline screenshot](docs/images/timeline.png) · [Screenshot provenance](docs/images/README.md)
+[Timeline screenshot](docs/images/timeline.png) · [Screenshot provenance](docs/images/README.md)
 
 ## Architecture
 
@@ -35,7 +55,7 @@ flowchart LR
 | Local services | FastAPI, Uvicorn, SQLite and server-sent events |
 | Dashboard | React, TypeScript, Vite, ECharts and TanStack Query |
 
-[Architecture and data model](ARCHITECTURE.md) · [Kernel probe guide](docs/KERNEL.md) · [Local API](docs/API.md)
+[Architecture and data model](ARCHITECTURE.md) · [Kernel probe guide](docs/KERNEL.md) · [Root-cause ranking](docs/ROOT_CAUSE.md) · [Regression comparison](docs/REGRESSION.md) · [Local API](docs/API.md) · [Design decisions](DECISIONS.md) · [Concepts](CONCEPTS.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
 ## Quick start
 
@@ -50,7 +70,7 @@ build/release/traceos doctor
 
 ### CLI demo
 
-Read a sanitized procfs example in a fresh checkout, or generate a new three-second capture with the interview script.
+Read a sanitized procfs example in a fresh checkout, or generate a new three-second capture with the demo script.
 
 ```bash
 build/release/traceos report examples/captures/interview-procfs.ndjson
@@ -70,7 +90,7 @@ bash scripts/dashboard.sh
 
 Open [TraceOS on localhost](http://127.0.0.1:5173). In a second terminal, run `bash scripts/interview.sh --dashboard`. Enter the printed PID in **Live Profiler**, start a 15-second session at 100 ms and observe CPU and RSS. Stop or wait for completion. In **Session History**, reopen the session and download its report.
 
-The launcher installs the locked frontend dependencies into the checkout and creates a Python venv under `build/`. The API and dashboard bind to loopback. Empty history and unavailable archive reports are expected on a fresh checkout. [Dashboard guide](docs/DASHBOARD.md) · [Three-minute demo](INTERVIEW.md#three-minute-demo)
+The launcher installs the locked frontend dependencies into the checkout and creates a Python venv under `build/`. The API and dashboard bind to loopback. Empty history and unavailable archive reports are expected on a fresh checkout. [Dashboard guide](docs/DASHBOARD.md) · [Three-minute demo](docs/DEMO.md#three-minute-walkthrough)
 
 ### Optional eBPF collection
 
@@ -84,7 +104,7 @@ An authorized operator runs the collector separately. Hook availability depends 
 
 ## Verified benchmark results
 
-These historical native Ubuntu measurements are from revision `36a1aa6c3023b7f5bee8b064f2e40b8743962866`. The full profiling study used the dashboard available at that revision. The Stitch UI has a separate short production smoke in the dashboard guide.
+These historical native Ubuntu measurements are from revision `36a1aa6c3023b7f5bee8b064f2e40b8743962866`. The full profiling study used the dashboard available at that revision. The current dashboard has a separate short production check in the dashboard guide.
 
 | Host validation | Result |
 | --- | --- |
