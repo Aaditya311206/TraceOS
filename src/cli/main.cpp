@@ -123,18 +123,45 @@ void sleep_until(std::uint64_t target)
     }
 }
 
+// Length of the valid UTF-8 character that starts the text, or 0.
+std::size_t utf8_length(std::string_view text)
+{
+    const auto byte = [&](std::size_t index) { return static_cast<unsigned char>(text[index]); };
+    const unsigned lead = byte(0);
+    const std::size_t length = lead < 0x80 ? 1 : lead < 0xc2 ? 0 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : lead < 0xf5 ? 4 : 0;
+    if (length > text.size()) {
+        return 0;
+    }
+    for (std::size_t index = 1; index < length; ++index) {
+        if ((byte(index) & 0xc0) != 0x80) {
+            return 0;
+        }
+    }
+    // Overlong forms, surrogates and values above U+10FFFF are not characters.
+    if (length > 2 && ((lead == 0xe0 && byte(1) < 0xa0) || (lead == 0xed && byte(1) >= 0xa0) ||
+                       (lead == 0xf0 && byte(1) < 0x90) || (lead == 0xf4 && byte(1) >= 0x90))) {
+        return 0;
+    }
+    return length;
+}
+
 void quote(std::string_view text)
 {
     constexpr std::string_view hex{"0123456789abcdef"};
     std::cout << '"';
-    for (const unsigned char value : text) {
+    while (!text.empty()) {
+        const auto value = static_cast<unsigned char>(text.front());
+        const std::size_t length = utf8_length(text);
         if (value == '"' || value == '\\') {
-            std::cout << '\\' << static_cast<char>(value);
-        } else if (value < 0x20 || value >= 0x7f) {
+            std::cout << '\\' << text.front();
+        } else if (value < 0x20 || value == 0x7f) {
             std::cout << "\\u00" << hex[value >> 4] << hex[value & 15];
+        } else if (length == 0) {
+            std::cout << "\\ufffd"; // The kernel can cut a name inside a character.
         } else {
-            std::cout << static_cast<char>(value);
+            std::cout << text.substr(0, length);
         }
+        text.remove_prefix(std::max<std::size_t>(length, 1));
     }
     std::cout << '"';
 }

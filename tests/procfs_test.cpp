@@ -1,7 +1,12 @@
 #include "traceos/procfs.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <string>
 #include <string_view>
+
+#include <unistd.h>
 
 namespace {
 
@@ -11,6 +16,29 @@ bool check(bool passed, std::string_view description)
         std::cerr << description << '\n';
     }
     return passed;
+}
+
+// A task in many groups has a status file well above 4 KiB, with the switch counters at its end.
+bool reads_switches_after_long_group_list()
+{
+    const auto root = std::filesystem::temp_directory_path() / ("traceos-procfs-test-" + std::to_string(getpid()));
+    const auto process = root / "7", task = process / "task" / "7";
+    std::filesystem::create_directories(task);
+    const std::string stat = "7 (many groups) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 1 18 19 20 21\n";
+    std::ofstream(process / "stat") << stat;
+    std::ofstream(task / "stat") << stat;
+    std::ofstream status(task / "status");
+    status << "Name:\tmany groups\nGroups:\t";
+    for (int group = 100000; group < 101000; ++group) {
+        status << group << ' ';
+    }
+    status << "\nvoluntary_ctxt_switches:\t41\nnonvoluntary_ctxt_switches:\t5\n";
+    status.close();
+    const auto sample = traceos::Procfs(root).sample(7, 19);
+    std::filesystem::remove_all(root);
+    const auto thread = sample.threads.find(7);
+    return thread != sample.threads.end() && thread->second.voluntary_switches == 41 &&
+           thread->second.involuntary_switches == 5;
 }
 
 }
@@ -32,5 +60,6 @@ int main()
                     "similar counter labels collided");
     passed &= check(!traceos::named_counter("read_bytes: -2\n", "read_bytes:"),
                     "negative unsigned counter accepted");
+    passed &= check(reads_switches_after_long_group_list(), "context switches lost after a long group list");
     return passed ? 0 : 1;
 }

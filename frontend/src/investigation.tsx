@@ -157,14 +157,23 @@ function Notes({ title: heading, items }: { title: string; items: string[] }) {
 }
 const nodeLabel = (node?: Node) => node ? node.text ?? (node.label ? title(node.label) : title(node.id.split('.').at(-1)!)) : 'Unknown evidence'
 
+/** Sources with different coverage are diagnosed separately, so a window can hold more than one observation. */
+export const observation = (d: Diagnosis) => `${d.process.tgid}/${d.window.index}/${d.window.sources.join('+')}`
+const supported = (d: Diagnosis) => d.ranked_causes.some(c => c.rank_key[0] > 0)
+/** A finding names a process and window only. Prefer the observation that explains something. */
+export function findDiagnosis(diagnoses: Diagnosis[], scope: string) {
+  const matching = diagnoses.filter(d => `${observation(d)}/`.startsWith(`${scope}/`))
+  const pool = scope ? matching : diagnoses
+  return pool.find(supported) ?? pool.find(d => d.ranked_causes.length) ?? pool[0]
+}
+
 export function Evidence({ initialScope, diagnoses, error, loading, download, inspect, kernel, theme }: {
   initialScope: string; diagnoses: Diagnosis[]; error: Error | null; loading: boolean; download?: string; inspect: (focus: Focus) => void; kernel: boolean; theme: string
 }) {
   const [scope,setScope] = useState(initialScope)
   const [candidate,setCandidate] = useState('')
   const [node,setNode] = useState('')
-  const chosen = scope ? diagnoses.find(d => `${d.process.tgid}/${d.window.index}` === scope)
-    : diagnoses.find(d => d.ranked_causes.some(c => c.rank_key[0] > 0)) ?? diagnoses[0]
+  const chosen = findDiagnosis(diagnoses, scope)
   const candidates = chosen?.ranked_causes ?? []
   const rank = candidates.find(c => c.cause === candidate) ?? candidates[0]
   const witness = rank && chosen?.cases[rank.strongest_cases[0]]
@@ -213,9 +222,9 @@ export function Evidence({ initialScope, diagnoses, error, loading, download, in
       <div className="stitch-stack">
     <Panel title="Ranked hypotheses" aside={download && <DownloadLink href={download}>Export diagnosis</DownloadLink>}>
       {diagnoses.length ? <>
-        <div className="toolbar"><label className="inline-control">Observation<select aria-label="Diagnostic observation" value={chosen ? `${chosen.process.tgid}/${chosen.window.index}` : ""} onChange={e => { setScope(e.target.value);setCandidate('');setNode('') }}>
+        <div className="toolbar"><label className="inline-control">Observation<select aria-label="Diagnostic observation" value={chosen ? observation(chosen) : ""} onChange={e => { setScope(e.target.value);setCandidate('');setNode('') }}>
           {!chosen && <option value="" disabled>Requested window unavailable</option>}
-          {diagnoses.map(d => <option key={`${d.process.tgid}/${d.window.index}`} value={`${d.process.tgid}/${d.window.index}`}>PID {d.process.tgid} · window {d.window.index} · {title(d.status)}</option>)}
+          {diagnoses.map(d => <option key={observation(d)} value={observation(d)}>PID {d.process.tgid} · window {d.window.index} · {d.window.sources.map(s => s === 'ebpf' ? 'eBPF' : s).join(' + ')} · {title(d.status)}</option>)}
         </select></label>{chosen && <Status value={chosen.status}/>}</div>
         {chosen && <div className="panel-note">Monotonic window {number(chosen.window.start_monotonic_ns/NS,6)}–{number(chosen.window.end_monotonic_ns_exclusive/NS,6)} s · process generation {chosen.process.process_start_ticks}</div>}
         {candidates.length ? <div className="candidate-list">{candidates.map((item,i) => <button className={rank?.cause === item.cause ? 'selected' : ''} key={item.cause} aria-pressed={rank?.cause === item.cause} onClick={() => { setCandidate(item.cause); setNode('') }}>

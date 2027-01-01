@@ -29,12 +29,16 @@ std::optional<std::string> read_text(const std::filesystem::path& path)
     if (!input) {
         return std::nullopt;
     }
+    // A status file grows with the task's group list, and the switch counters come last.
+    std::string text;
     std::array<char, 4096> buffer{};
-    input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    while (input.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) || input.gcount() > 0) {
+        text.append(buffer.data(), static_cast<std::size_t>(input.gcount()));
+    }
     if (input.bad()) {
         return std::nullopt;
     }
-    return std::string(buffer.data(), static_cast<std::size_t>(input.gcount()));
+    return text;
 }
 
 std::optional<TaskStat> stat_at(const std::filesystem::path& task)

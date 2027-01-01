@@ -26,6 +26,12 @@ print("ready", flush=True)
 for thread in threads:
     thread.join()
 """
+NAMED = """
+import ctypes, time
+ctypes.CDLL(None).prctl(15, "caf\\u00e9-\\u65e5\\u672c\\u8a9e\\u8a9e".encode(), 0, 0, 0)
+print("ready", flush=True)
+time.sleep(20)
+"""
 SHORT = """
 import time
 print("ready", flush=True)
@@ -104,6 +110,13 @@ def main():
             assert profile.returncode == 0
             assert json.loads(rest.splitlines()[-1])["reason"] == "signal"
             (ARTIFACTS / "graceful-stop.ndjson").write_text(first + rest, encoding="utf-8")
+
+        # The kernel keeps 15 bytes of a name, which cuts the last character here.
+        named = owned_process(stack, NAMED)
+        rows = [json.loads(line) for line in cli(
+            "profile", "--pid", str(named.pid), "--duration", "1", "--workload", "caf\u00e9").splitlines()]
+        assert rows[0]["workload"] == "caf\u00e9"
+        assert {row["comm"] for row in rows if row["type"] == "sample"} == {"caf\u00e9-\u65e5\u672c\u8a9e"}
 
     bad = subprocess.run([BINARY, "profile", "--pid", "0"], capture_output=True, text=True, timeout=5)
     assert bad.returncode == 2 and "out-of-range" in bad.stderr

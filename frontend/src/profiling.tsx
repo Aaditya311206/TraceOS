@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, Play, Search, Square, Upload } from 'lucide-react'
 import { attach, get, isActive, send, sessionUrl, type Finding, type Metrics, type Page, type Process, type Session, type Status as SessionStatus } from './api'
-import { date, last, mib, millis, number, percent, sampledPoints, title, useLive, windowPoints } from './telemetry'
+import { counterDelta, date, last, latest, mib, millis, number, percent, runnableWait, sampledPoints, title, useLive, windowPoints } from './telemetry'
 import { Badge, DownloadLink, Empty, MetricStrip, Notice, Pagination, Panel, Status } from './ui'
 import { ResourceCharts } from './overview'
 
@@ -37,7 +37,7 @@ export function Profiler({ target, selected, onSelect, live, metrics, theme }: {
     onSuccess: session => { client.setQueryData(['session', session.id], session); void client.invalidateQueries({ queryKey: ['sessions'] }); setFile(undefined) } })
   const points = useMemo(() => isActive(selected) || !metrics
     ? sampledPoints(live.frames, live.meta?.ticks_per_second, live.meta?.started_ns) : windowPoints(metrics), [selected, live.frames, live.meta, metrics])
-  const recent = last(points)
+  const recent = last(points), wait = latest(points, 'wait')
   const threadRows = useMemo(() => {
     const latest = new Map<string, typeof live.frames[number]>()
     for (const row of live.frames) {
@@ -53,7 +53,7 @@ export function Profiler({ target, selected, onSelect, live, metrics, theme }: {
       { label: 'Session', value: selected?.name ?? '—', detail: selected ? title(selected.status) : 'Choose a process to begin' },
       { label: 'Elapsed', value: recent ? `${number(Math.max(0, isActive(selected) ? recent.t : (selected?.ended ?? selected?.started ?? 0) - (selected?.started ?? 0)), 2)} s` : '—', detail: isActive(selected) ? 'Latest sample' : 'Recorded session' },
       { label: 'Sampling interval', value: selected ? `${selected.interval_ms} ms` : '—', detail: 'Procfs' },
-      { label: 'CPU utilization', value: percent(recent?.cpu), detail: '% of one core' },
+      { label: 'CPU utilization', value: percent(latest(points, 'cpu')), detail: '% of one core' },
     ]}/>
     {selected && <ResourceCharts points={points} theme={theme} zoom/>}
     <div className="grid-profiler">
@@ -77,7 +77,7 @@ export function Profiler({ target, selected, onSelect, live, metrics, theme }: {
       <Panel title="Selected session" aside={selected && <Status value={selected.status}/>}>
         {!selected ? <Empty>Start a capture or select a session in Session History.</Empty> : <div className="capture-form">
           <div><h3>{selected.name}</h3><p className="muted mono">{selected.id}</p></div>
-          <div className="inline-values"><span><b>{selected.targets.map(t => t.pid).join(', ')}</b><small>Selected PIDs</small></span><span><b>{millis(recent?.wait == null ? null : recent.wait * 1e6)}</b><small>Runnable wait</small></span><span><b>{number(recent?.switches, 0)}</b><small>Context switches</small></span></div>
+          <div className="inline-values"><span><b>{selected.targets.map(t => t.pid).join(', ')}</b><small>Selected PIDs</small></span><span><b>{millis(wait == null ? null : wait * 1e6)}</b><small>Runnable wait</small></span><span><b>{number(latest(points, 'switches'), 0)}</b><small>Context switches</small></span></div>
           <Badge tone={isActive(selected) ? 'green' : ''}>{isActive(selected) ? live.state + ' · procfs' : selected.reason ? title(selected.reason) : 'Capture ended'}</Badge>
           {isActive(selected) ? <button className="button danger" disabled={stop.isPending || selected.status === 'stopping'} onClick={() => stop.mutate(selected.id)}><Square size={14}/> Stop profiling</button>
             : <div className="action-row"><DownloadLink href={sessionUrl(selected.id)+'/captures/procfs.ndjson'}>Procfs capture</DownloadLink>
@@ -131,9 +131,8 @@ export function Explorer({ metrics, findings, inspect }: { metrics?: Metrics; fi
     {!rows.length ? <Empty>{query.isFetching || next.isFetching ? 'Loading processes…' : 'No matching processes.'}</Empty> : <div className="table-wrapper"><table>
       <thead><tr><th>Command / thread</th><th>{pid ? 'TID' : 'PID'}</th><th>State</th><th>CPU</th><th>Peak RSS</th><th>Runnable wait</th><th>Actions</th></tr></thead>
       <tbody>{rows.map(p => {
-        const counters = p.entity?.procfs?.counters
         return <tr key={p.id} className={p === selection ? "selected-row" : undefined}><td><button className="link" aria-pressed={p === selection} onClick={() => setPicked(`${p.id}/${p.start_ticks}`)}>{p.name || "Unnamed task"}</button></td><td className="numeric">{p.id}</td><td>{p.state}</td><td>{percent(p.cpu)}</td><td>{mib(p.entity?.procfs?.peak_sampled_rss_bytes)}</td>
-          <td className="numeric">{millis(p.entity?.scheduler?.runnable_wait?.total_ns ?? counters?.runnable_wait_ns?.delta)}</td>
+          <td className="numeric">{millis(runnableWait(window, p.entity))}</td>
           <td><div className="action-row">{!pid && <button className="link" onClick={() => showThreads(p.id)}>Threads</button>}<button className="link" onClick={() => inspect(pid ?? p.id, pid ? p : undefined)}>Profile <ArrowUpRight size={12}/></button></div></td></tr>
       })}</tbody></table></div>}
     {data && <Pagination offset={offset} limit={size} total={data.total} set={setOffset}/>}
@@ -146,9 +145,9 @@ export function Explorer({ metrics, findings, inspect }: { metrics?: Metrics; fi
         <div><dt>Start ticks</dt><dd>{number(selection.start_ticks,0)}</dd></div>
         <div><dt>CPU utilization</dt><dd>{percent(selection.cpu)}</dd></div>
         <div><dt>Sampled peak RSS</dt><dd>{mib(selection.entity?.procfs?.peak_sampled_rss_bytes)}</dd></div>
-        <div><dt>Runnable wait</dt><dd>{millis(selection.entity?.scheduler?.runnable_wait?.total_ns ?? selection.entity?.procfs?.counters.runnable_wait_ns?.delta)}</dd></div>
+        <div><dt>Runnable wait</dt><dd>{millis(runnableWait(window, selection.entity))}</dd></div>
         <div><dt>Threads observed</dt><dd>{selection.entity && !pid ? number(new Set(window?.entities.filter(e => e.tgid === selection.id && e.tid != null).map(e => e.tid)).size,0) : '—'}</dd></div>
-        <div><dt>Voluntary / involuntary switches</dt><dd>{number(selection.entity?.procfs?.counters.voluntary_switches?.delta,0)} / {number(selection.entity?.procfs?.counters.involuntary_switches?.delta,0)}</dd></div>
+        <div><dt>Voluntary / involuntary switches</dt><dd>{number(counterDelta(window, selection.entity, 'voluntary_switches'),0)} / {number(counterDelta(window, selection.entity, 'involuntary_switches'),0)}</dd></div>
         <div><dt>Read / write accounting</dt><dd>{number(selection.entity?.procfs?.counters.read_bytes?.delta,0)} / {number(selection.entity?.procfs?.counters.write_bytes?.delta,0)} B</dd></div>
         <div><dt>Findings in window</dt><dd>{selection.entity ? findings.filter(f => f.process.tgid === selection.entity?.tgid && f.window.index === window?.index).length : '—'}</dd></div>
       </dl><div className="toolbar">

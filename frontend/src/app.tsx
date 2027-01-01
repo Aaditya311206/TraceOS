@@ -53,6 +53,9 @@ export function App() {
   const selected = useQuery({ queryKey: ['session', activeId], enabled: !!activeId && !activeId.startsWith('/'),
     queryFn: ({ signal }) => get<Session>(sessionUrl(activeId), signal), refetchInterval: query => isActive(query.state.data) ? 1800 : false })
   const session = selected.data ?? sessionList.find(s => s.id === activeId)
+  // The browser can remember a capture that was deleted or belongs to another state directory.
+  const sourceGone = source.startsWith('/') ? runs.isSuccess && !run : !!source && !!selected.error?.message.startsWith('404')
+  useEffect(() => { if (sourceGone) setSource('') }, [sourceGone])
   const trials = useQuery({ queryKey: ['trials', activeId], enabled: !!run, queryFn: ({ signal }) => get<Trial[]>(`${activeId}/trials`, signal) })
   const availableTrials = (trials.data ?? []).filter(t => t.assets.includes('aggregate') && !t.warmup)
   const trialId = (t: Trial) => `${t.level}/${t.study}/${t.trial}`

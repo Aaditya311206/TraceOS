@@ -220,6 +220,19 @@ def compare(before, after):
     }
 
 
+def amount(metric, value):
+    return f"{value / 1024**2:.1f} MiB" if metric.endswith("_bytes") else f"{value:.1f}%"
+
+
+def print_comparison(result):
+    for change in result["metric_changes"]:
+        name, percent = change["metric"], change["percent_change"]
+        suffix = f" ({percent:+.1f}%)" if percent is not None else ""
+        print(f"{name} {amount(name, change['baseline'])} → {amount(name, change['current'])}{suffix}")
+    for issue in result["limitations"]:
+        print(f"- {issue}")
+
+
 def print_report(summary):
     print(f"procfs capture, {summary['observed_seconds']:.3f} seconds, "
           f"{len(summary['processes'])} processes, {len(summary['threads'])} thread identities")
@@ -265,10 +278,7 @@ def main():
         elif args.command == "report":
             print_report(result)
         else:
-            for change in result["metric_changes"]:
-                print(f"{change['metric']} {change['baseline']:.3g} → {change['current']:.3g}")
-            for issue in result["limitations"]:
-                print(f"- {issue}")
+            print_comparison(result)
     except (OSError, ValueError, OverflowError, KeyError, TypeError, AttributeError, StopIteration) as error:
         print(f"traceos: {error}", file=sys.stderr)
         return 1

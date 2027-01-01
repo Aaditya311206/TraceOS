@@ -95,6 +95,8 @@ These historical native Ubuntu measurements are from revision `36a1aa6c3023b7f5b
 | Stalled syscall consumer | 101,038 ring drops from 120,016 reservation attempts |
 | Held-out phase diagnoses | 38/48 qualified, 10 true positives, 20 true negatives, 0 false positives, 8 false negatives and 10 inconclusive |
 
+A controlled direct-I/O check delivers all 384 block events for its 128 requests with zero ring drops, both on a plain NVMe disk and through dm-crypt. [Block validation](VALIDATION.md#original-bio-completion-on-plain-nvme)
+
 The overhead study used short runs on one battery-powered host. Fixed-rate success does not establish maximum service throughput. Held-out precision was 10/10 and qualified recall was 10/18. [Study design and limitations](BENCHMARKS.md#privileged-native-host-audit) · [Validation](VALIDATION.md#final-milestone-audit)
 
 ## Testing

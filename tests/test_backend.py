@@ -30,6 +30,8 @@ thread.join()
 
 
 class API(unittest.TestCase):
+    cli = args.cli.resolve()
+
     def start_server(self):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -38,7 +40,7 @@ class API(unittest.TestCase):
             self.server = subprocess.Popen(
                 [sys.executable, "-m", "uvicorn", "backend.app:app", "--fd", str(listener.fileno()), "--log-level", "warning"],
                 cwd=ROOT, pass_fds=[listener.fileno()], env={
-                    **os.environ, "TRACEOS_CLI": str(args.cli.resolve()), "TRACEOS_STATE_DIR": str(self.state),
+                    **os.environ, "TRACEOS_CLI": str(self.cli), "TRACEOS_STATE_DIR": str(self.state),
                     "PYTHONDONTWRITEBYTECODE": "1"})
         for _ in range(100):
             self.assertIsNone(self.server.poll())
@@ -149,6 +151,35 @@ class API(unittest.TestCase):
         self.start_server()
         self.assertEqual(self.request("GET", prefix)["name"], "persisted baseline")
 
+    def add_session(self, sid, procfs):
+        target = next(row for row in procfs if row["type"] == "sample" and not row["tid"])
+        (self.state/sid).mkdir()
+        (self.state/sid/"procfs.ndjson").write_text("".join(json.dumps(row)+"\n" for row in procfs))
+        targets = [{"pid": target["pid"], "start_ticks": target["process_start_ticks"], "threads": []}]
+        with sqlite3.connect(self.state/"sessions.sqlite3") as db:
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, 3, 100, 'completed', 0, 3, 'duration')",
+                       (sid, "schema fixture", "test", json.dumps(targets)))
+        return "/api/sessions/"+sid
+
+    def test_health_while_analyses_use_every_slot(self):
+        """Two reports in progress used to make the dashboard announce an offline backend."""
+        slow = self.state/"slow-traceos"
+        slow.write_text(f'#!/bin/sh\n[ "$1" = aggregate ] && sleep 2\nexec "{self.cli}" "$@"\n')
+        slow.chmod(0o700)
+        self.stop_server()
+        self.cli = slow
+        self.start_server()
+        prefix = self.add_session("c"*32, [json.loads(line) for line in
+                                  (ROOT/"examples/captures/interview-procfs.ndjson").read_text().splitlines()])
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            reports = [pool.submit(self.request, "GET", prefix+"/metrics") for _ in range(2)]
+            time.sleep(.7)
+            self.request("GET", prefix+"/metrics", expected=429)
+            self.assertEqual(self.request("GET", "/api/health")["status"], "ok")
+            self.assertTrue(self.request("GET", "/api/capabilities")["procfs"]["available"])
+            for report in reports:
+                self.assertTrue(report.result(timeout=15)["windows"])
+
     def test_kernel_import_schema_without_host_archive(self):
         # Test-only schema vectors. The procfs sample's measured deltas remain unchanged.
         procfs = [json.loads(line) for line in
@@ -176,15 +207,7 @@ class API(unittest.TestCase):
         def encode(records):
             return "".join(json.dumps(row)+"\n" for row in records).encode()
 
-        sid = "b"*32
-        folder = self.state/sid
-        folder.mkdir()
-        (folder/"procfs.ndjson").write_bytes(encode(procfs))
-        with sqlite3.connect(self.state/"sessions.sqlite3") as db:
-            db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, 3, 100, 'completed', 0, 3, 'duration')",
-                       (sid, "schema fixture", "test", json.dumps([{"pid":pid, "start_ticks":generation, "threads":[]}])))
-
-        prefix = "/api/sessions/"+sid
+        prefix = self.add_session("b"*32, procfs)
         mime = {"Content-Type":"application/x-ndjson"}
         mismatched = [dict(kernel_header, boot_id="other-boot"), *events[1:]]
         self.request("PUT", prefix+"/kernel", encode(mismatched), expected=422, headers=mime)
