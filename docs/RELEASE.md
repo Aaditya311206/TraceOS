@@ -17,8 +17,8 @@ The clean checkout starts with no session database and no benchmark archives. Th
 | --- | --- |
 | CTest Release, ASan/UBSan and CO-RE-enabled build | 10/10 in each |
 | Benchmark unit tests | 6/6 |
-| HTTP API | Two archive-free and three with the optional native archive |
-| TypeScript, frontend units and production build | Passed, 4/4 unit tests |
+| HTTP API | Three archive-free and four with the optional native archive |
+| TypeScript, frontend units and production build | Passed, 7/7 unit tests |
 | Playwright | Three archive-free workflows in pinned Chromium and two native archive workflows in installed Chrome |
 | Historical replay | Saved aggregate, detection, diagnosis, regression, relocated M6 and legacy phase scoring ran successfully |
 | Interview demo | CLI report, active worker selection, live SSE completion and report export verified |
@@ -27,7 +27,7 @@ Evidence is under `.traceos-results/native/release.P8PNwW/`. The tests used inde
 
 The hosted workflow adds source-only native Release and ASan/UBSan, backend HTTP integration, frontend type checks, unit tests, production build and Chromium. The optional CO-RE build checks readable runner BTF. Local validation executed the jobs' build and test steps on Ubuntu. A hosted Actions run still requires GitHub.
 
-Live privileged capture and the full measured studies use their existing native host evidence. The release check rebuilt the collector, but did not rerun privileged attach or produce new benchmark claims. The known kernel BTF timestamp warning occurred during the local eBPF build. All four collector objects built and the native tests passed. Vite still reports a size warning for the lazy chart chunk.
+Live privileged capture and the full measured studies use their existing native host evidence. The release check rebuilt the collector, but did not rerun privileged attach or produce new benchmark claims. A later check ran the complete privileged suite on kernel 7.0 in a disposable guest. [Results](../VALIDATION.md#original-bio-completion-on-plain-nvme) The known kernel BTF timestamp warning occurred during the local eBPF build. All four collector objects built and the native tests passed. Vite still reports a size warning for the lazy chart chunk.
 
 ## Publication decisions
 

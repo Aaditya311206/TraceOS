@@ -89,7 +89,7 @@ For procfs-only sessions, `kernel_families` contains null for scheduler, syscall
 
 SQLite persists lifecycle, input settings and target generations. Capture files live under service-generated session IDs. On restart, sessions left running become interrupted. The worker sends a graceful stop on shutdown and reaps children. Each collector has a maximum duration and capture size. SSE reads at most one NDJSON line at a time from the capture file. Transport backpressure limits the reader without coupling it to collection.
 
-The API supports four active captures, 16 streams, two analyses and two external uploads at a time. Captures and analysis output are limited to 64 MiB. Kernel imports use a bounded 250,000-event offline aggregate with a processing timeout. Completed captures persist in the configured state directory. Invalid inputs return 422, unavailable session resources return 404 or 409, and concurrency limits return 429. The CLI and API preserve existing diagnostic thresholds.
+The API supports four active captures, 16 streams, two analyses and two external uploads at a time. Health and capability checks are not analyses, so they answer while reports are being generated. Captures and analysis output are limited to 64 MiB. Kernel imports use a bounded 250,000-event offline aggregate with a processing timeout. Completed captures persist in the configured state directory. Invalid inputs return 422, unavailable session resources return 404 or 409, and concurrency limits return 429. The CLI and API preserve existing diagnostic thresholds.
 
 ## Run the integration tests
 

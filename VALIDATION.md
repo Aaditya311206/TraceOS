@@ -297,4 +297,17 @@ The frozen host plan in manifest.json uses two independent designs, each with si
 
 ### Recheck
 
-Run `python3 -B tests/test_bench.py -v` for the benchmark unit suite. Use the [M10 entry point](README.md#engineering-measurements) for smoke, full or privileged host validation. During development the local launcher was tested with TRACEOS_API_VENV pointing at build/m8-venv, TRACEOS_CLI at build/m10-release/traceos, isolated state and loopback ports 18333/15733. The documented kernel demo requires sudo and remains part of the host command. Check its demo.log for the separate evidence directory. No system security or storage settings were changed.
+Run `python3 -B tests/test_bench.py -v` for the benchmark unit suite. Use the [M10 entry point](BENCHMARKS.md#reproduction-and-limits) for smoke, full or privileged host validation. During development the local launcher was tested with TRACEOS_API_VENV pointing at build/m8-venv, TRACEOS_CLI at build/m10-release/traceos, isolated state and loopback ports 18333/15733. The documented kernel demo requires sudo and remains part of the host command. Check its demo.log for the separate evidence directory. No system security or storage settings were changed.
+
+## Original-bio completion on plain NVMe
+
+The controlled direct-I/O check submits 64 reads and 64 writes of 4 KiB. A complete capture holds 128 issues, 128 request completions and 128 original-bio completions. Through LVM and dm-crypt the collector already recorded all 384. After a move to Ubuntu 24.04 with ext4 directly on NVMe, the same verifier failed. Every original-bio completion was missing, since the kernel emits `block_bio_complete` for stacked devices but not for a bio that goes straight to an NVMe queue. The collector now also completes a fully matched bio at `bio_endio`. [How both paths work](docs/KERNEL.md#stacked-devices-and-original-bio-latency)
+
+| Storage under ext4, kernel 7.0 | Before | After |
+| --- | --- | --- |
+| NVMe | 256 events, verifier failed | 384 emitted and received |
+| dm-crypt on NVMe | 384 emitted and received | 384 emitted and received |
+
+All of these captures had zero ring drops, zero state failures and no event from the unselected control process. The attached program IDs were gone after each run. The NVMe row was observed on the native host with kernel 7.0.0-44 and repeated in a disposable QEMU guest with kernel 7.0.0-56 and an emulated NVMe disk. The dm-crypt row comes from the guest.
+
+The guest also ran the rest of the privileged suite. The scheduler, syscall, SIGTERM cleanup, ring-pressure, TCP and joint procfs checks passed. In 12 further one-second captures the workload kept running after the capture ended. Emitted, received and persisted counts agreed in every one, with zero ring drops. The last held 223,463 events. Over a three-second workload the scheduler probe reported 1,985.1 ms on CPU, and the kernel's own `schedstat` counter reported 1,989.1 ms.
