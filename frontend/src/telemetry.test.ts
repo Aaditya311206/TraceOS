@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { boundedAppend, sampledPoints, sumKnown, windowPoints, NS } from './telemetry'
-import { interval } from './investigation'
+import type { Diagnosis, Entity, Metrics, WindowRecord } from './api'
+import { boundedAppend, counterDelta, latest, sampledPoints, sumKnown, windowPoints, NS } from './telemetry'
+import { findDiagnosis, interval, observation } from './investigation'
 
 describe('telemetry presentation', () => {
   it('keeps unavailable values distinct from observed zeros', () => {
@@ -24,6 +25,38 @@ describe('telemetry presentation', () => {
       quality:{type:'aggregate_end',inputs:[],source_overlap_ns:null,window_diagnostics:{}},total_windows:1,
       windows:[{type:'window',index:0,start_ns:0,end_ns_exclusive:NS,quality:{},entities:[process,{...process,tid:13}]}]})
     expect(points[0]).toEqual({t:.5,cpu:50,rss:100,wait:null,switches:null})
+  })
+
+  it('adds up per-thread counters that procfs does not report for the process', () => {
+    const entity = (tid: number | null, counters: Record<string, number>, start = 3): Entity => ({
+      tgid:12, tid, process_start_ticks:start, task_start_ticks:null, scheduler:null, syscalls:null, block:null, tcp:null,
+      procfs:{ peak_sampled_rss_bytes:100, counters:Object.fromEntries(Object.entries(counters).map(([k, delta]) => [k, {delta, covered_ns:NS}])) } })
+    const window: WindowRecord = { type:'window', index:0, start_ns:0, end_ns_exclusive:NS, quality:{}, entities:[
+      entity(null, {cpu_ticks:50}), entity(12, {voluntary_switches:7, involuntary_switches:1, runnable_wait_ns:2e6}),
+      entity(13, {voluntary_switches:30, involuntary_switches:2, runnable_wait_ns:3e6}),
+      entity(14, {}), entity(15, {voluntary_switches:900}, 4)] }
+    const metrics: Metrics = { metadata:{type:'aggregate_meta',origin_monotonic_ns:0,inputs:[{source:'procfs',ticks_per_second:100}]},
+      quality:{type:'aggregate_end',inputs:[],source_overlap_ns:null,window_diagnostics:{}}, total_windows:1, windows:[window] }
+    expect(windowPoints(metrics)[0]).toEqual({t:.5,cpu:50,rss:100,wait:5,switches:40})
+    expect(counterDelta(window, window.entities[2], 'voluntary_switches')).toBe(30)
+    expect(counterDelta(window, window.entities[3], 'voluntary_switches')).toBeNull()
+  })
+
+  it('reports the latest observed value when a source ends early', () => {
+    const points = [{t:1,cpu:5,rss:1,wait:2,switches:3}, {t:2,cpu:6,rss:1,wait:null,switches:null}]
+    expect([latest(points,'cpu'), latest(points,'wait'), latest([],'cpu')]).toEqual([6, 2, undefined])
+  })
+
+  it('keeps every observation of one process window selectable', () => {
+    const row = (sources: string[], causes: number[]) => ({ type:'process_diagnosis', process:{tgid:9,process_start_ticks:1},
+      window:{index:1,start_monotonic_ns:0,end_monotonic_ns_exclusive:NS,sources}, status:'', cases:[],
+      ranked_causes:causes.map(tier => ({cause:'x',rank_key:[tier],strongest_cases:[0]})) }) as Diagnosis
+    const rows = [row(['ebpf'], []), row(['procfs'], [1])]
+    expect(new Set(rows.map(observation)).size).toBe(2)
+    expect(rows.map(d => findDiagnosis(rows, observation(d)))).toEqual(rows)
+    expect(findDiagnosis(rows, '9/1')).toBe(rows[1])
+    expect(findDiagnosis(rows, '9/11')).toBeUndefined()
+    expect(findDiagnosis(rows, '')).toBe(rows[1])
   })
 
   it('bounds the live tail and treats TCP observations as points', () => {

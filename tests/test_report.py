@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import json
 import sys
 import tempfile
@@ -5,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
-from report import compare, summarize
+from report import compare, print_comparison, summarize
 
 NS = 1_000_000_000
 
@@ -73,6 +75,14 @@ class Reports(unittest.TestCase):
         outcome = compare(baseline, current)
         self.assertFalse(outcome["comparable_settings"])
         self.assertEqual(outcome["metric_changes"], [])
+
+    def test_printed_comparison_uses_readable_units(self):
+        changes = [dict(metric="peak_sampled_rss_bytes", baseline=10 * 1024**2, current=15 * 1024**2, percent_change=50.0),
+                   dict(metric="cpu_percent_of_one_core", baseline=0, current=12.34, percent_change=None)]
+        with redirect_stdout(io.StringIO()) as output:
+            print_comparison({"metric_changes": changes, "limitations": []})
+        self.assertEqual(output.getvalue().splitlines(), [
+            "peak_sampled_rss_bytes 10.0 MiB → 15.0 MiB (+50.0%)", "cpu_percent_of_one_core 0.0% → 12.3%"])
 
 
 if __name__ == "__main__":
