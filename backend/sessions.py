@@ -231,25 +231,32 @@ class Store:
         if self.analysis_slots.locked():
             raise HTTPException(429, "Concurrent analysis limit reached")
         async with self.analysis_slots:
-            child = None
-            try:
-                child = await asyncio.create_subprocess_exec(str(self.cli), *map(str, args),
-                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-                output = bytearray()
-                async with asyncio.timeout(45):
-                    while chunk := await child.stdout.read(65536):
-                        if len(output) + len(chunk) > BYTE_LIMIT:
-                            raise HTTPException(413, "Analysis exceeded size limit")
-                        output.extend(chunk)
-                    if await child.wait():
-                        raise HTTPException(409, "TraceOS could not analyze this evidence")
-                return output
-            except FileNotFoundError as exc:
-                raise HTTPException(503, "TraceOS CLI is unavailable") from exc
-            except TimeoutError as exc:
-                raise HTTPException(504, "TraceOS analysis timed out") from exc
-            finally:
-                await reap(child)
+            return await self.run(*args)
+
+    async def doctor(self):
+        # The dashboard polls this. It must not fail, or block a report, while analyses run.
+        return bytes(await self.run("doctor")).decode()
+
+    async def run(self, *args):
+        child = None
+        try:
+            child = await asyncio.create_subprocess_exec(str(self.cli), *map(str, args),
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            output = bytearray()
+            async with asyncio.timeout(45):
+                while chunk := await child.stdout.read(65536):
+                    if len(output) + len(chunk) > BYTE_LIMIT:
+                        raise HTTPException(413, "Analysis exceeded size limit")
+                    output.extend(chunk)
+                if await child.wait():
+                    raise HTTPException(409, "TraceOS could not analyze this evidence")
+            return output
+        except FileNotFoundError as exc:
+            raise HTTPException(503, "TraceOS CLI is unavailable") from exc
+        except TimeoutError as exc:
+            raise HTTPException(504, "TraceOS analysis timed out") from exc
+        finally:
+            await reap(child)
 
 
 async def reap(child):
@@ -340,7 +347,7 @@ def session_routes(store):
     @router.get("/health")
     async def health():
         try:
-            doctor = bytes(await store.command("doctor")).decode()
+            doctor = await store.doctor()
         except HTTPException as exc:
             raise HTTPException(503, "TraceOS CLI health check failed") from exc
         store.execute("SELECT 1")
@@ -349,7 +356,7 @@ def session_routes(store):
     @router.get("/capabilities")
     async def capabilities():
         available = store.cli.is_file() and os.access(store.cli, os.X_OK)
-        doctor = bytes(await store.command("doctor")).decode() if available else None
+        doctor = await store.doctor() if available else None
         return {
             "procfs": {"available": doctor is not None, "live": True, "details": doctor},
             "kernel": {"mode": "external_capture", "families": sorted(FAMILIES),
