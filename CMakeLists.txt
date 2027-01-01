@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(TraceOS VERSION 0.1.0 LANGUAGES CXX)
+project(TraceOS VERSION 1.0.0 LANGUAGES CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "TraceOS requires Linux. On Windows, build inside WSL2.")

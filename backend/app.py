@@ -109,7 +109,7 @@ def create_app(root: Path = RESULTS, *, state: Path | None = None, cli: Path | N
     root = root.resolve()
     store = Store(state or Path(os.environ.get("TRACEOS_STATE_DIR", root.parent / ".traceos-state")).resolve(),
                   (cli or Path(os.environ.get("TRACEOS_CLI", root.parent / "build" / "traceos"))).resolve())
-    app = FastAPI(title="TraceOS", version="0.8.0", lifespan=store.lifespan)
+    app = FastAPI(title="TraceOS", version="1.0.0", lifespan=store.lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
     app.include_router(session_routes(store))
 
