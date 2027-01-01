@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { init, use } from 'echarts/core'
-import { LineChart, CustomChart, GraphChart } from 'echarts/charts'
+import { LineChart, CustomChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, DataZoomComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { ChartOption } from './charts'
 
-use([LineChart, CustomChart, GraphChart, GridComponent, TooltipComponent, DataZoomComponent, CanvasRenderer])
+use([LineChart, CustomChart, GridComponent, TooltipComponent, DataZoomComponent, CanvasRenderer])
 
 export default function ChartCanvas({ option, label, height = 238, onClick }: { option: ChartOption; label: string; height?: number; onClick?: (index: number, name: string) => void }) {
   const ref = useRef<HTMLDivElement>(null)

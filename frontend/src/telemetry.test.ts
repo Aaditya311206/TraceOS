@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Diagnosis, Entity, Metrics, WindowRecord } from './api'
 import { boundedAppend, counterDelta, latest, sampledPoints, sumKnown, windowPoints, NS } from './telemetry'
-import { findDiagnosis, interval, observation } from './investigation'
+import { findDiagnosis, graphLayout, interval, observation } from './investigation'
 
 describe('telemetry presentation', () => {
   it('keeps unavailable values distinct from observed zeros', () => {
@@ -57,6 +57,20 @@ describe('telemetry presentation', () => {
     expect(findDiagnosis(rows, '9/1')).toBe(rows[1])
     expect(findDiagnosis(rows, '9/11')).toBeUndefined()
     expect(findDiagnosis(rows, '')).toBe(rows[1])
+  })
+
+  it('lays out evidence, causes and symptoms without overlap', () => {
+    const nodes = [...['a','b','c'].map(id => ({ id, kind:'measurement' })), { id:'cause', kind:'candidate' },
+      { id:'gap', kind:'missing' }, { id:'symptom', kind:'observed_symptom' }]
+    const { places, height } = graphLayout(nodes)
+    const at = (id: string) => places.get(id)!
+    expect(at('a').x).toBeLessThan(at('cause').x)
+    expect(at('cause').x).toBeLessThan(at('gap').x)
+    expect(at('symptom').x).toBe(at('cause').x)
+    expect(at('symptom').y).toBeLessThan(at('cause').y)
+    expect(new Set([...places.values()].map(p => `${p.x}/${p.y}`)).size).toBe(nodes.length)
+    expect(height).toBeGreaterThan(at('c').y)
+    expect(graphLayout([]).places.size).toBe(0)
   })
 
   it('bounds the live tail and treats TCP observations as points', () => {

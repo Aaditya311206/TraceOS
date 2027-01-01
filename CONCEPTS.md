@@ -8,4 +8,4 @@
 - Concurrent code can wait for synchronization or runnable CPU time. A futex allows a userspace synchronization primitive to block in the kernel. A futex event cannot, by itself, name a specific high-level lock.
 - Disk requests can complete asynchronously and may be issued through caching or kernel workers. Network activity also crosses application, socket and kernel lifetimes. Both create attribution limits.
 - Latency percentiles describe a distribution. Tail estimates need sample sizes, stable measurement conditions and awareness of event loss. A regression is a meaningful change across comparable observations, ideally repeated under controlled conditions.
-- TraceOS uses ordered maps for deterministic task traversal and hashed report entities for streaming aggregation. Future event windows can use bounded histograms to avoid retaining every duration.
+- TraceOS uses ordered maps for deterministic task traversal and hashed report entities for streaming aggregation. Event windows use bounded histograms to avoid retaining every duration.
