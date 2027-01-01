@@ -3,7 +3,7 @@ import { ArrowRight, Cpu, Database, MemoryStick } from 'lucide-react'
 import type { Diagnosis, Finding, Metrics, Session } from './api'
 import { Chart, lineOptions } from './charts'
 import { Badge, Empty, MetricStrip, Panel, Status } from './ui'
-import { date, last, mib, number, percent, sampledPoints, title, windowPoints, useLive, type Point, millis, processWindows } from './telemetry'
+import { date, latest, mib, number, percent, sampledPoints, title, windowPoints, useLive, type Point, millis, processWindows } from './telemetry'
 
 export function ResourceCharts({ points, theme, zoom = false, wide = false, series = "both" }: { points: Point[]; theme: string; zoom?: boolean; wide?: boolean; series?: "both" | "cpu" | "rss" }) {
   const cpu = useMemo(() => lineOptions([{ name: 'CPU utilization', data: points.map(x => [x.t, x.cpu]) }], '%', zoom), [points, theme, zoom])
@@ -29,7 +29,7 @@ export function Overview({ metrics, live, active, sessions, findings, diagnoses,
     if (!metrics) return []
     return windowPoints(scope === 'all' ? metrics : { ...metrics, windows: metrics.windows.filter(w => String(w.index) === scope) })
   }, [active, live.frames, live.meta, metrics, scope])
-  const recent = last(points)
+  const wait = latest(points, 'wait')
   const selectedWindows = (metrics?.windows ?? []).filter(w => scope === 'all' || String(w.index) === scope)
   const ids = new Set(selectedWindows.flatMap(w => w.entities.map(e => e.tgid)))
   const tids = new Set(selectedWindows.flatMap(w => w.entities.filter(e => e.tid != null).map(e => `${e.tgid}:${e.tid}:${e.task_start_ticks ?? e.task_start_ns}`)))
@@ -46,9 +46,9 @@ export function Overview({ metrics, live, active, sessions, findings, diagnoses,
   const relevant = latestFindings.filter((f,i) => latestFindings.findIndex(row => row.category === f.category) === i).slice(0,4)
   return <>
     <MetricStrip label="Selected telemetry summary" items={[
-      { label: 'CPU utilization', value: percent(recent?.cpu), detail: 'Latest observed · one-core basis' },
-      { label: 'Resident memory', value: mib(recent?.rss), detail: active ? 'Latest sampled RSS' : 'Selected window · sampled peak' },
-      { label: 'Runnable wait', value: millis(recent?.wait == null ? null : recent.wait * 1e6), detail: 'Latest observed interval' },
+      { label: 'CPU utilization', value: percent(latest(points, 'cpu')), detail: 'Latest observed · one-core basis' },
+      { label: 'Resident memory', value: mib(latest(points, 'rss')), detail: active ? 'Latest sampled RSS' : 'Selected window · sampled peak' },
+      { label: 'Runnable wait', value: millis(wait == null ? null : wait * 1e6), detail: 'Latest observed interval' },
       { label: 'Monitored targets', value: metrics || live.frames.length ? `${ids.size} / ${tids.size}` : '—', detail: 'Processes / thread generations' },
     ]}/>
     <div className="section-label"><div><h2>Resource activity</h2><span>Seconds from capture start</span></div>

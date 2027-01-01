@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { type Frame, type Metrics, type Session, type WindowRecord, isActive, readLines, sessionUrl } from './api'
+import { type Entity, type Frame, type Metrics, type Session, type WindowRecord, isActive, readLines, sessionUrl } from './api'
 
 export const NS = 1_000_000_000
 export const MIB = 1024 ** 2
@@ -11,6 +11,8 @@ export const millis = (ns?: number | null) => ns == null ? '—' : `${number(ns 
 export const mib = (b?: number | null) => b == null ? '—' : `${number(b / MIB)} MiB`
 export const date = (seconds: number) => new Date(seconds * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 export const last = <T>(items: T[]) => items.at(-1)
+/** Most recent observed value. Sources can end at different times, so the final point may lack it. */
+export const latest = (points: Point[], key: Exclude<keyof Point, 't'>) => points.findLast(p => p[key] != null)?.[key]
 export const sumKnown = (items: (number | null | undefined)[]) =>
   items.length && items.every(item => item != null) ? items.reduce<number>((a, b) => a + b!, 0) : null
 export const boundedAppend = <T>(old: T[], next: T[], cap: number): T[] => [...old, ...next].slice(-cap)
@@ -47,6 +49,17 @@ export function sampledPoints(frames: Frame[], hz?: number, origin?: number): Po
   return [...rounds.values()].map(r => ({ t: (r.ts-origin)/NS, cpu: sumKnown(r.cpu),
     rss: sumKnown(r.rss), wait: sumKnown(r.wait) ?? sumKnown(r.threadWait), switches: sumKnown(r.switches) ?? sumKnown(r.threadSwitches) }))
 }
+/** Procfs counts switches and runnable time per thread. For a process row, add up its observed threads. */
+export function counterDelta(window?: WindowRecord, row?: Entity, name = ''): number | null {
+  const own = row?.procfs?.counters[name]?.delta
+  if (own != null || !window || !row || row.tid != null) return own ?? null
+  const threads = window.entities
+    .filter(t => t.tid != null && t.tgid === row.tgid && t.process_start_ticks === row.process_start_ticks)
+    .flatMap(t => t.procfs?.counters[name]?.delta ?? [])
+  return threads.length ? sumKnown(threads) : null
+}
+export const runnableWait = (window?: WindowRecord, row?: Entity) =>
+  row?.scheduler?.runnable_wait?.total_ns ?? counterDelta(window, row, 'runnable_wait_ns')
 export function windowPoints(metrics: Metrics, pid?: number): Point[] {
   const hz = metrics.metadata.inputs.find(s => s.source === 'procfs')?.ticks_per_second
   return metrics.windows.map(w => {
@@ -57,9 +70,8 @@ export function windowPoints(metrics: Metrics, pid?: number): Point[] {
         return ticks?.covered_ns && hz ? 100 * ticks.delta * NS / ticks.covered_ns / hz : null
       })),
       rss: sumKnown(rows.map(x => x.procfs?.peak_sampled_rss_bytes)),
-      wait: sumKnown(rows.map(x => x.scheduler?.runnable_wait ? x.scheduler.runnable_wait.total_ns / 1e6
-        : x.procfs?.counters.runnable_wait_ns ? x.procfs.counters.runnable_wait_ns.delta / 1e6 : null)),
-      switches: sumKnown(rows.map(x => sumKnown([x.procfs?.counters.voluntary_switches?.delta, x.procfs?.counters.involuntary_switches?.delta]))) }
+      wait: sumKnown(rows.map(x => { const ns = runnableWait(w, x); return ns == null ? null : ns / 1e6 })),
+      switches: sumKnown(rows.map(x => sumKnown([counterDelta(w, x, 'voluntary_switches'), counterDelta(w, x, 'involuntary_switches')]))) }
   })
 }
 export const processWindows = (windows: WindowRecord[]) => windows.flatMap(w => w.entities.filter(e => e.tid == null))
