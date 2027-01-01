@@ -167,6 +167,29 @@ export function findDiagnosis(diagnoses: Diagnosis[], scope: string) {
   return pool.find(supported) ?? pool.find(d => d.ranked_causes.length) ?? pool[0]
 }
 
+const BOX = { width: 230, height: 44, columnGap: 95, rowGap: 14 }
+/** Measurements on the left, symptoms above causes in the middle, open questions on the right. No edge crosses a box. */
+export function graphLayout(nodes: Node[]) {
+  const pick = (...kinds: string[]) => nodes.filter(n => kinds.includes(n.kind))
+  const evidence = pick('measurement', 'counter_observation'), symptoms = pick('observed_symptom'), causes = pick('candidate')
+  const shown = new Set([...evidence, ...symptoms, ...causes])
+  const middle = [...symptoms, ...(symptoms.length && causes.length ? [null] : []), ...causes]
+  const columns: (Node | null)[][] = [evidence, middle, nodes.filter(n => !shown.has(n))]
+  const step = BOX.height + BOX.rowGap, rows = Math.max(1, ...columns.map(c => c.length))
+  const places = new Map<string, { x: number; y: number }>()
+  columns.forEach((items, column) => items.forEach((n, row) => {
+    if (n) places.set(n.id, { x: column * (BOX.width + BOX.columnGap), y: (row + (rows - items.length) / 2) * step })
+  }))
+  return { places, width: 3 * BOX.width + 2 * BOX.columnGap, height: rows * step - BOX.rowGap }
+}
+/** Box sides that an edge leaves and enters, and the direction of its arrow. */
+function connect(from: { x: number; y: number }, to: { x: number; y: number }) {
+  const sideways = from.x !== to.x, forward = sideways ? to.x > from.x : to.y > from.y
+  const side = (p: { x: number; y: number }, far: boolean) => sideways
+    ? [p.x + (far ? BOX.width : 0), p.y + BOX.height / 2] : [p.x + BOX.width / 2, p.y + (far ? BOX.height : 0)]
+  return [...side(from, forward), ...side(to, !forward), sideways ? 1 : 0]
+}
+
 export function Evidence({ initialScope, diagnoses, error, loading, download, inspect, kernel, theme }: {
   initialScope: string; diagnoses: Diagnosis[]; error: Error | null; loading: boolean; download?: string; inspect: (focus: Focus) => void; kernel: boolean; theme: string
 }) {
@@ -183,26 +206,52 @@ export function Evidence({ initialScope, diagnoses, error, loading, download, in
   const graphOption = useMemo<ChartOption>(() => {
     const c = palette()
     const nodes = graph?.nodes ?? []
-    const columns = Math.min(6, Math.max(3, Math.ceil(Math.sqrt(nodes.length * 1.5))))
+    const { places, width, height } = graphLayout(nodes)
     const color = (kind: string) => kind === 'measurement' ? c.accent : kind === 'candidate' ? c.blue : kind === 'missing' ? c.amber : c.purple
-    return { animation: false,
-      tooltip: { renderMode: 'richText', formatter: params => nodeLabel(nodes.find(n => n.id === (Array.isArray(params) ? params[0]?.name : params.name))) },
-      series: [{ type: 'graph', layout: 'none', roam: true, left: 38, right: 38, top: 40, bottom: 38,
-        emphasis: { focus: 'adjacency' }, symbol: 'roundRect', symbolSize: [28,22],
-        lineStyle: { color: c.text, opacity: .36, curveness: .08 }, edgeSymbol: ['none','arrow'], edgeSymbolSize: 6,
-        label: { show: true, position: 'inside', color: '#fff', fontWeight: 'bold', fontSize: 10, formatter: params => String(params.dataIndex+1) },
-        data: nodes.map((n,i) => ({ name: n.id, x: i % columns, y: Math.floor(i / columns),
-          itemStyle: { color: color(n.kind), borderColor: c.bright, borderWidth: n.id === selected?.id ? 2 : 0 },
-          label: { color: theme === 'dark' ? '#1b1c1a' : '#fff' } })),
-        links: graph?.edges.map(e => ({ source: e.source, target: e.target })) }] }
+    const edges = graph?.edges ?? []
+    const zoom = { type: 'inside' as const, filterMode: 'none' as const }
+    return { animation: false, grid: { left: 14, right: 14, top: 14, bottom: 14 },
+      xAxis: { type: 'value', min: 0, max: width, show: false }, yAxis: { type: 'value', min: 0, max: height, inverse: true, show: false },
+      dataZoom: [{ ...zoom, xAxisIndex: 0 }, { ...zoom, yAxisIndex: 0 }],
+      tooltip: { renderMode: 'richText', formatter: params => nodeLabel(nodes[Array.isArray(params) ? params[0].dataIndex : params.dataIndex]) },
+      series: [
+        { type: 'custom', silent: true, tooltip: { show: false }, clip: true, encode: { x: [0, 2], y: [1, 3] },
+          data: edges.map(e => connect(places.get(e.source)!, places.get(e.target)!)),
+          renderItem(params, api) {
+            const [x1, y1] = api.coord([api.value(0), api.value(1)]), [x2, y2] = api.coord([api.value(2), api.value(3)])
+            const sideways = api.value(4) === 1, edge = edges[params.dataIndex]
+            const direction = Math.sign(sideways ? x2 - x1 : y2 - y1), active = edge.source === selected?.id || edge.target === selected?.id
+            const tip = 9 * direction, bend = (sideways ? x2 - x1 : y2 - y1) / 2, stroke = active ? c.bright : c.text
+            return { type: 'group', children: [
+              { type: 'bezierCurve', shape: sideways
+                ? { x1, y1, x2: x2 - tip, y2, cpx1: x1 + bend, cpy1: y1, cpx2: x2 - bend, cpy2: y2 }
+                : { x1, y1, x2, y2: y2 - tip, cpx1: x1, cpy1: y1 + bend, cpx2: x2, cpy2: y2 - bend },
+                style: { stroke, lineWidth: active ? 2 : 1.2, fill: undefined, opacity: active ? 1 : .55 } },
+              { type: 'polygon', shape: { points: sideways ? [[x2, y2], [x2 - tip, y2 - 4.5], [x2 - tip, y2 + 4.5]] : [[x2, y2], [x2 - 4.5, y2 - tip], [x2 + 4.5, y2 - tip]] },
+                style: { fill: stroke, opacity: active ? 1 : .75 } },
+            ] }
+          } },
+        { type: 'custom', clip: true, encode: { x: 0, y: 1 }, data: nodes.map(n => ({ name: n.id, value: [places.get(n.id)!.x, places.get(n.id)!.y] })),
+          renderItem(params, api) {
+            const node = nodes[params.dataIndex]
+            const [x, y] = api.coord([api.value(0), api.value(1)]), [right, bottom] = api.coord([Number(api.value(0)) + BOX.width, Number(api.value(1)) + BOX.height])
+            // Two lines of bold 12px text. The tooltip and inspector show the full label.
+            const fits = Math.floor((right - x - 14) / 7) * 2 - 6, text = `${params.dataIndex + 1} · ${nodeLabel(node)}`
+            return { type: 'rect', shape: { x, y, width: right - x, height: bottom - y, r: 4 },
+              style: { fill: color(node.kind), stroke: c.bright, lineWidth: node.id === selected?.id ? 3 : 0 }, textConfig: { position: 'inside' },
+              textContent: { type: 'text', style: { text: text.length > fits ? `${text.slice(0, fits).trimEnd()}…` : text, fill: theme === 'dark' ? '#1b1c1a' : '#fff',
+                fontWeight: 'bold', fontSize: 12, lineHeight: 15, align: 'center', verticalAlign: 'middle',
+                width: right - x - 14, height: bottom - y - 8, overflow: 'break', lineOverflow: 'truncate' } } }
+          } },
+      ] }
   }, [graph, selected?.id, theme])
   return <>
     {error && <Notice error>{error.message}</Notice>}
     <div className="stitch-columns">
       <div className="stitch-stack">
       <Panel className="chart-panel evidence-graph" title={<><Waypoints size={17}/> Causal evidence graph</>} aside={graph && <span className="mono muted">{graph.nodes.length} nodes · {graph.edges.length} edges</span>}>
-        {graph ? <><div className="graph-slot"><Chart option={graphOption} label="Evidence relationship graph" height={Math.max(252, Math.ceil(graph.nodes.length/5)*38)} onClick={(_,name) => setNode(name)}/></div>
-          <div className="panel-note">Numbered nodes correspond to the evidence list. Edges show the report’s relationships.</div></>
+        {graph ? <><div className="graph-slot"><Chart option={graphOption} label="Evidence relationship graph" height={Math.max(220, graphLayout(graph.nodes).height + 28)} onClick={(_,name) => setNode(name)}/></div>
+          <div className="panel-note">Numbers match the evidence list. Measurements are on the left, symptoms and possible causes in the middle, open questions on the right. Select a node to inspect it. Scroll to zoom and drag to move.</div></>
           : <Empty>{loading ? 'Loading diagnostic evidence…' : 'No candidate graph for this observation.'}</Empty>}
       </Panel>
       {graph && cause && chosen && <Panel title="Evidence attribution" aside={<Badge>{witness?.thread?.tid ? `TID ${witness.thread.tid}` : `PID ${chosen.process.tgid}`}</Badge>}>

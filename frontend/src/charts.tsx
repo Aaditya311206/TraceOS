@@ -1,9 +1,9 @@
 import { lazy, Suspense } from 'react'
 import type { ComposeOption } from 'echarts/core'
-import type { LineSeriesOption, GraphSeriesOption, CustomSeriesOption } from 'echarts/charts'
+import type { LineSeriesOption, CustomSeriesOption } from 'echarts/charts'
 import type { GridComponentOption, TooltipComponentOption, DataZoomComponentOption } from 'echarts/components'
 
-export type ChartOption = ComposeOption<LineSeriesOption | CustomSeriesOption | GraphSeriesOption | GridComponentOption | TooltipComponentOption | DataZoomComponentOption>
+export type ChartOption = ComposeOption<LineSeriesOption | CustomSeriesOption | GridComponentOption | TooltipComponentOption | DataZoomComponentOption>
 const Canvas = lazy(() => import('./chart-canvas'))
 
 export function Chart(props: Parameters<typeof Canvas>[0]) {
