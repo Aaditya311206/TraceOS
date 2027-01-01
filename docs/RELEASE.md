@@ -5,7 +5,7 @@ TraceOS builds and runs from a source-only native Ubuntu checkout. The repositor
 ## Source and history
 
 - `17e19aa` checkpoints the Stitch redesign. The current release tree removes personal development paths. A pattern scan across the checked tree and reachable history found workstation paths in older commits. It found no matches for the checked credential patterns, private-key blocks, binaries or databases. Pattern scans provide limited coverage.
-- `main` preserves the original history and its benchmark revisions. The local `github-release-review` branch is a single-commit snapshot of the reviewed source tree. This permits review of the publication tree without the older local paths. The benchmark hashes still identify the original measured revisions.
+- The author's unpublished local history keeps the original commits and benchmark revisions. The public `main` branch starts from a single-commit snapshot of the reviewed source tree and was named `github-release-review` at first publication. This permits review of the publication tree without the older local paths. The benchmark hashes still identify the original measured revisions.
 - The only tracked NDJSON is the sanitized, three-second [offline CLI example](../examples/captures/README.md). The archive-free API test makes explicitly synthetic kernel rows in its isolated store to check the schema. Historical captures and session databases were not copied into the publication tree.
 - Runtime dependencies remain FastAPI and Uvicorn for the web service, with React, TanStack Query, ECharts and Lucide for the dashboard. Browser automation, bundling and validation tools are development dependencies. Native eBPF tools are optional for the default CLI and dashboard.
 
